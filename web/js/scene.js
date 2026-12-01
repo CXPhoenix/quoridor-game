@@ -24,12 +24,25 @@ const COLORS = { you: 0x7fd6ff, ai: 0xff6b5e, gold: 0xd9b26f };
 const cellPos = (r, c) => new THREE.Vector3((c - 4) * S, TOP, (r - 4) * S);
 const anchorPos = (r, c) => new THREE.Vector3((c - 3.5) * S, TOP, (r - 3.5) * S);
 
+// Camera presets: unit vectors from the orbit target toward the camera.
+const VIEW_DIRS = {
+  wide: new THREE.Vector3(0, 12.2, 10.9).normalize(), // landscape free area
+  tall: new THREE.Vector3(0, 20, 6.3).normalize(), // portrait free area: steeper, so the board reads taller
+  top: new THREE.Vector3(0, 1, 1e-4).normalize(), // straight down, AI side at the top of the screen
+};
+const VIEW_TARGET = new THREE.Vector3(0, 0.3, 0);
+// What has to stay on screen: board, wall stocks, standing pawns.
+const FIT_BOX = new THREE.Box3(new THREE.Vector3(-5.95, 0, -5.35), new THREE.Vector3(5.95, TOP + 0.9, 5.35));
+const FIT_MARGIN = 10; // px between the board and the UI around it
+
 export const cellNotation = (r, c) => String.fromCharCode(97 + c) + (9 - r);
 export const wallNotation = (r, c, o) => String.fromCharCode(97 + c) + (8 - r) + o;
 
 export class BoardScene {
   constructor(canvas, callbacks) {
-    this.cb = callbacks; // { onCell(notation), onWall(notation), wallOk(notation) -> bool, cycleMode() }
+    // { onCell(notation), onWall(notation), wallOk(notation) -> bool, cycleMode(),
+    //   obstacles() -> { top: DOMRect[], panel: DOMRect | null } — UI drawn over the canvas }
+    this.cb = callbacks;
     this.mode = 'move';
     this.interactive = false;
     this.legal = new Map(); // notation -> marker mesh
@@ -56,15 +69,24 @@ export class BoardScene {
     this.scene = scene;
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-    this.camera.position.set(0, 12.5, 11.5);
     const controls = new OrbitControls(this.camera, canvas);
-    controls.target.set(0, 0.3, 0.6);
+    controls.target.copy(VIEW_TARGET);
     controls.enableDamping = true;
     controls.enablePan = false;
-    controls.minDistance = 8;
-    controls.maxDistance = 26;
     controls.maxPolarAngle = Math.PI * 0.44;
+    // A drag or zoom that actually moves the camera leaves the preset (a plain
+    // click on a cell also fires 'start', so compare positions instead).
+    controls.addEventListener('change', () => {
+      if (this.customized || this.framing || !this.framedPos) return;
+      if (this.camera.position.distanceToSquared(this.framedPos) > 1e-6) {
+        this.customized = true;
+        this.cb.onCustomize?.();
+      }
+    });
     this.controls = controls;
+    this.view = null; // 'default' | 'top', set at the end of construction
+    this.locked = false;
+    this.customized = false;
 
     this.#lights();
     this.#floor();
@@ -81,6 +103,7 @@ export class BoardScene {
     this.loader = new GLTFLoader(blockExternalUrls());
     window.addEventListener('resize', () => this.#resize());
     this.#resize();
+    this.setView('default');
     renderer.setAnimationLoop(() => this.#frame());
   }
 
@@ -478,6 +501,10 @@ export class BoardScene {
     const pulse = 0.55 + Math.sin(now / 260) * 0.3;
     this.markerMat.opacity = pulse;
     this.controls.update();
+    // Fog starts just past the board whatever the camera distance, so far views stay lit.
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.scene.fog.near = dist + 6;
+    this.scene.fog.far = dist + 26;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -486,22 +513,156 @@ export class BoardScene {
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    // Narrow screens: pull back and lift the board above the bottom panel.
-    const narrow = w / h < 0.8;
-    if (narrow !== this.narrow) {
-      this.narrow = narrow;
-      if (narrow) {
-        this.camera.position.set(0, 20, 9.5);
-        this.controls.target.set(0, 0, 3.2);
-        this.camera.fov = 52;
-      } else {
-        this.camera.position.set(0, 12.5, 11.5);
-        this.controls.target.set(0, 0.3, 0.6);
-        this.camera.fov = 40;
-      }
-      this.controls.maxDistance = narrow ? 30 : 26;
-    }
     this.camera.updateProjectionMatrix();
+    // A new window shape (e.g. a phone turning) always re-frames the board,
+    // keeping the user's angle if they rotated, even while locked.
+    if (this.view) this.refit({ force: true });
+  }
+
+  // ---------- views ----------
+
+  /** Switches to a preset view ('default' or 'top') and frames the board in it. */
+  setView(view) {
+    this.view = view;
+    this.customized = false;
+    // The top-down view cannot rotate; zoom stays available unless locked.
+    this.controls.enableRotate = view !== 'top';
+    this.#frameBoard(this.#presetDir());
+  }
+
+  /**
+   * Blocks the user's rotate and zoom, freezing the current angle, or releases it.
+   * Automatic re-framing (window or panel size changes) still runs, at the same angle.
+   */
+  setLocked(locked) {
+    this.locked = locked;
+    this.controls.enabled = !locked;
+    if (locked) {
+      // Freeze exactly at the angle on screen, discarding any glide still in progress.
+      const pos = this.camera.position.clone();
+      this.#stopMotion();
+      this.camera.position.copy(pos);
+      this.#stopMotion();
+    }
+  }
+
+  /**
+   * Ends any damping glide. With damping off, OrbitControls.update() applies the
+   * whole remaining delta and then clears it, so call this before placing the camera.
+   */
+  #stopMotion() {
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = damping;
+  }
+
+  /**
+   * Re-frames the board after the UI around it changed size, keeping the
+   * user's angle if they rotated (locking only blocks the user's own input).
+   * Without `force`, a change that leaves the free area as it was is ignored.
+   */
+  refit({ force = false } = {}) {
+    const dir = this.customized
+      ? this.camera.position.clone().sub(this.controls.target).normalize()
+      : this.#presetDir();
+    // Ignore UI size jitter that leaves the free area as it was.
+    const r = this.#freeRect(dir);
+    const last = this.lastRect;
+    if (!force && last && Math.abs(r.x - last.x) + Math.abs(r.y - last.y) + Math.abs(r.w - last.w) + Math.abs(r.h - last.h) < 4) return;
+    this.#frameBoard(dir);
+  }
+
+  #presetDir() {
+    if (this.view === 'top') return VIEW_DIRS.top;
+    const r = this.#freeRect(VIEW_DIRS.wide);
+    return r.w / r.h < 0.8 ? VIEW_DIRS.tall : VIEW_DIRS.wide;
+  }
+
+  /** Puts the camera along `dir` so the whole board fits the screen area not covered by UI. */
+  #frameBoard(dir) {
+    this.framing = true;
+    this.#stopMotion(); // consume any glide first, or it would land on top of the preset
+    const r = this.#freeRect(dir);
+    const d = this.#fitDistance(dir, r);
+    this.lastRect = r;
+    this.#place(dir, r, d);
+    this.controls.minDistance = Math.min(8, d * 0.6);
+    this.controls.maxDistance = Math.max(26, d * 1.6);
+    this.#stopMotion(); // nothing left to apply: syncs OrbitControls with the new position
+    this.framedPos = this.camera.position.clone();
+    this.framing = false;
+  }
+
+  /** Aims `cam` at the board from distance `d` along `dir`, centred on the free area `r`. */
+  #aim(cam, dir, r, d) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    cam.position.copy(VIEW_TARGET).addScaledVector(dir, d);
+    cam.lookAt(VIEW_TARGET);
+    // Shift the projection centre to the middle of the free area.
+    cam.setViewOffset(W, H, W / 2 - (r.x + r.w / 2), H / 2 - (r.y + r.h / 2), W, H);
+    cam.updateMatrixWorld();
+  }
+
+  #place(dir, r, d) {
+    this.controls.target.copy(VIEW_TARGET);
+    this.#aim(this.camera, dir, r, d);
+  }
+
+  /** Whether the board fits `r` from distance `d`, tested on a scratch camera so the real one never moves. */
+  #fits(dir, r, d) {
+    const probe = (this.probe ??= new THREE.PerspectiveCamera());
+    probe.fov = this.camera.fov;
+    probe.aspect = this.camera.aspect;
+    probe.near = this.camera.near;
+    probe.far = this.camera.far;
+    this.#aim(probe, dir, r, d);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? FIT_BOX.max.x : FIT_BOX.min.x, i & 2 ? FIT_BOX.max.y : FIT_BOX.min.y, i & 4 ? FIT_BOX.max.z : FIT_BOX.min.z).project(probe);
+      const x = ((v.x + 1) / 2) * W;
+      const y = ((1 - v.y) / 2) * H;
+      if (v.z > 1 || x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) return false;
+    }
+    return true;
+  }
+
+  #fitDistance(dir, r) {
+    let lo = 4;
+    let hi = 90;
+    if (!this.#fits(dir, r, hi)) return hi; // free area too small to fit: farthest allowed
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (this.#fits(dir, r, mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
+  /**
+   * The largest screen rectangle clear of the UI: below the top bar, and beside,
+   * below or above the panel depending on where the panel sits.
+   */
+  #freeRect(dir) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const ob = this.cb.obstacles?.() ?? { top: [], panel: null };
+    const top = Math.min(H * 0.4, Math.max(0, ...ob.top.map((b) => b.bottom)));
+    const p = ob.panel;
+    const m = FIT_MARGIN;
+    const rect = (x, y, x2, y2) => ({ x: x + m, y: y + m, w: Math.max(40, x2 - x - 2 * m), h: Math.max(40, y2 - y - 2 * m) });
+    if (!p || p.width === 0) return rect(0, top, W, H);
+    if (p.width > W * 0.6) {
+      // bottom sheet (phones): the area above it
+      return p.top > H / 2 ? rect(0, top, W, p.top) : rect(0, Math.max(top, p.bottom), W, H);
+    }
+    // side panel: the column left of it, or the strip under it, whichever shows the board larger
+    const left = rect(0, top, p.left, H);
+    const below = rect(0, Math.max(top, p.bottom), W, H);
+    return this.#fitDistance(dir, left) <= this.#fitDistance(dir, below) ? left : below;
   }
 }
 

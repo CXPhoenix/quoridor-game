@@ -20,6 +20,12 @@
     </div>
   </header>
 
+  <div class="viewbar" role="toolbar" aria-label="視角">
+    <button id="btn-lock" class="ghost" type="button" aria-pressed="false" title="鎖定目前視角，不能旋轉或縮放（L）"><span class="ico" aria-hidden="true">🔓</span><span class="lbl">鎖定視角</span></button>
+    <button id="btn-view-default" class="ghost" type="button" aria-pressed="true" title="還原預設視角（0）"><span class="ico" aria-hidden="true">↺</span><span class="lbl">預設</span></button>
+    <button id="btn-view-top" class="ghost" type="button" aria-pressed="false" title="正上方俯視，不能旋轉（T）"><span class="ico" aria-hidden="true">⊞</span><span class="lbl">俯視</span></button>
+  </div>
+
   <aside class="panel" id="panel">
     <section id="lobby">
       <h2>選擇難度</h2>
@@ -42,7 +48,7 @@
         <button data-mode="h" class="mode" type="button">橫牆 <kbd>2</kbd></button>
         <button data-mode="v" class="mode" type="button">直牆 <kbd>3</kbd></button>
       </div>
-      <p class="hint">右鍵切換模式，拖曳旋轉視角，滾輪縮放。</p>
+      <p id="controls-hint" class="hint">右鍵切換模式，拖曳旋轉視角，滾輪縮放。</p>
       <ol id="log" class="log"></ol>
       <button id="btn-resign" class="ghost" type="button">放棄並回到大廳</button>
     </section>
