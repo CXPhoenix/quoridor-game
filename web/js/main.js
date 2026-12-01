@@ -21,7 +21,14 @@ const scene = new BoardScene($('scene'), {
   onWall: (n) => humanMove(n),
   wallOk: (n) => !!game && !busy && game.wall_ok(n),
   cycleMode: () => setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]),
+  obstacles: () => ({
+    top: [...document.querySelectorAll('.topbar > *, .viewbar')].map((e) => e.getBoundingClientRect()),
+    panel: panelRect(),
+  }),
+  onCustomize: () => syncViewButtons(),
 });
+// `?debug` exposes the scene so automated browser tests can aim at board cells.
+if (new URLSearchParams(location.search).has('debug')) window.__quoridor = { scene };
 
 await init();
 await store.init();
@@ -44,9 +51,61 @@ $('btn-skins').addEventListener('click', () => $('skins').showModal());
 for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => setMode(b.dataset.mode));
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
   const i = ['1', '2', '3'].indexOf(e.key);
   if (i >= 0) setMode(MODES[i]);
+  else if (e.key === 'l' || e.key === 'L') toggleLock();
+  else if (e.key === '0') setView('default');
+  else if (e.key === 't' || e.key === 'T') setView('top');
 });
+
+// ---------- camera views ----------
+
+// The panel's box, counting the move log at its full height so the board is
+// framed once per game instead of shifting as moves are logged.
+function panelRect() {
+  const r = $('panel').getBoundingClientRect();
+  const log = $('log');
+  if ($('hud').hidden || log.offsetParent === null) return r;
+  const grow = Math.max(0, (parseFloat(getComputedStyle(log).maxHeight) || 0) - log.offsetHeight);
+  const bottom = Math.min(window.innerHeight, r.bottom + grow);
+  return new DOMRect(r.x, r.y, r.width, bottom - r.y);
+}
+new ResizeObserver(() => scene.refit()).observe($('panel'));
+
+$('btn-lock').addEventListener('click', toggleLock);
+$('btn-view-default').addEventListener('click', () => setView('default'));
+$('btn-view-top').addEventListener('click', () => setView('top'));
+
+function toggleLock() {
+  scene.setLocked(!scene.locked);
+  syncViewButtons();
+}
+
+function setView(view) {
+  scene.setView(view);
+  syncViewButtons();
+}
+
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+
+function syncViewButtons() {
+  const btn = $('btn-lock');
+  btn.setAttribute('aria-pressed', String(scene.locked));
+  btn.querySelector('.ico').textContent = scene.locked ? '🔒' : '🔓';
+  btn.querySelector('.lbl').textContent = scene.locked ? '已鎖定' : '鎖定視角';
+  // A preset stays highlighted only until the user moves the camera away from it.
+  $('btn-view-default').setAttribute('aria-pressed', String(scene.view === 'default' && !scene.customized));
+  $('btn-view-top').setAttribute('aria-pressed', String(scene.view === 'top' && !scene.customized));
+  const modes = TOUCH ? '點面板上的按鈕切換模式' : '右鍵或 1／2／3 切換模式';
+  const camera = scene.locked
+    ? `視角已鎖定，${TOUCH ? '點「已鎖定」' : '按 L'}解除`
+    : scene.view === 'top'
+      ? `俯視不能旋轉，${TOUCH ? '雙指' : '滾輪'}縮放`
+      : TOUCH ? '單指拖曳旋轉視角，雙指縮放' : '拖曳旋轉視角，滾輪縮放';
+  $('controls-hint').textContent = `${modes}；${camera}。`;
+}
+syncViewButtons();
 
 function showSection(name) {
   for (const s of ['lobby', 'hud', 'result']) $(s).hidden = s !== name;
@@ -156,7 +215,7 @@ function showResult(w, aiStuck) {
   $('result-title').textContent = titles[w] ?? '和局';
   $('result-msg').textContent = w === 0
     ? `你擊敗了${LEVEL_NAMES[difficulty]}，共 ${game.ply()} 手。`
-    : w === 1 ? `${LEVEL_NAMES[difficulty]}先抵達終點，共 ${game.ply()} 手。` : aiStuck ? 'AI 已無合法走步，本局以和局結束。' : '雙方都無法在步數上限內抵達終點。';
+    : w === 1 ? `${LEVEL_NAMES[difficulty]} 先抵達終點，共 ${game.ply()} 手。` : aiStuck ? 'AI 已無合法走步，本局以和局結束。' : '雙方都無法在步數上限內抵達終點。';
   game = null;
   showSection('result');
 }
