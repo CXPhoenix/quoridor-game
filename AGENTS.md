@@ -167,9 +167,16 @@ Only while `tests/test_init_project.py` exists, also run
 removes that template-only test; a product establishes its own test commands.
 These checks verify template plumbing, not product behavior.
 
-No product build tooling exists yet. The walking skeleton establishes
-the toolchain; fill this section in when it lands, and keep it to the commands an agent cannot
-discover from `package.json`, `Makefile`, or `--help`.
+Product (walking skeleton, Rust 1.91+; WASM needs the `wasm32-unknown-unknown` target and `wasm-pack`):
+
+- Unit tests: `cargo test --release --workspace --exclude quoridor-wasm`
+- Browser engine: `cd crates/quoridor-wasm && wasm-pack build --release --target web --out-dir ../../web/pkg --no-typescript`
+- Local preview (static, same shape as Cloudflare Pages): `python3 -m http.server 8080 -d web`
+- AI strength/latency arena: `cargo run --release -p quoridor-core --example arena -- veteran hell 10`
+
+`web/` is the whole deployable site; `web/pkg/` is generated and git-ignored. The game imports
+`/pkg/quoridor_wasm.js` by absolute path, so serve `web/` at the site root. The AI must stay
+integer-only and free of time-based cutoffs so a given (board, seed) always yields the same move.
 
 ## Reference
 

@@ -26,3 +26,7 @@ harness_agile/data/template.json
 
 # CodeGraph's local index; each machine rebuilds it.
 /.codegraph/
+
+# Rust build output and generated WASM bundle
+/target/
+/web/pkg/
