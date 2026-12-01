@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quoridor Game</title>
+<link rel="stylesheet" href="/css/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene" aria-label="Quoridor 3D 棋盤"></canvas>
+
+  <header class="topbar">
+    <h1>Quoridor <span>Game</span></h1>
+    <div class="topbar-actions">
+      <button id="btn-skins" class="ghost" type="button">棋子樣式</button>
+      <button id="btn-help" class="ghost" type="button">規則</button>
+    </div>
+  </header>
+
+  <aside class="panel" id="panel">
+    <section id="lobby">
+      <h2>選擇難度</h2>
+      <div class="levels" role="radiogroup">
+        <label class="level"><input type="radio" name="level" value="novice" checked><span><b>新手</b><small>會犯錯的 AI</small></span></label>
+        <label class="level"><input type="radio" name="level" value="veteran"><span><b>老手</b><small>看三步的 AI</small></span></label>
+        <label class="level hell"><input type="radio" name="level" value="hell"><span><b>地獄</b><small>深度搜尋的 AI</small></span></label>
+      </div>
+      <button id="btn-start" class="primary" type="button">開始對局</button>
+    </section>
+
+    <section id="hud" hidden>
+      <div class="players">
+        <div class="player you"><span class="dot"></span><span>你</span><b id="walls-0">10</b><small>牆</small></div>
+        <div class="player ai"><span class="dot"></span><span id="ai-name">AI</span><b id="walls-1">10</b><small>牆</small></div>
+      </div>
+      <p id="status" class="status" aria-live="polite">輪到你</p>
+      <div class="modes" role="radiogroup" aria-label="操作模式">
+        <button data-mode="move" class="mode active" type="button">移動 <kbd>1</kbd></button>
+        <button data-mode="h" class="mode" type="button">橫牆 <kbd>2</kbd></button>
+        <button data-mode="v" class="mode" type="button">直牆 <kbd>3</kbd></button>
+      </div>
+      <p class="hint">右鍵切換模式，拖曳旋轉視角，滾輪縮放。</p>
+      <ol id="log" class="log"></ol>
+      <button id="btn-resign" class="ghost" type="button">放棄並回到大廳</button>
+    </section>
+
+    <section id="result" hidden>
+      <h2 id="result-title"></h2>
+      <p id="result-msg"></p>
+      <button id="btn-again" class="primary" type="button">再來一局</button>
+    </section>
+  </aside>
+
+  <dialog id="skins">
+    <form method="dialog" class="dialog-head"><h2>棋子樣式</h2><button class="ghost" aria-label="關閉">✕</button></form>
+    <div class="skin-grid">
+      <div><h3>你的棋子</h3><select id="skin-0"></select></div>
+      <div><h3>AI 的棋子</h3><select id="skin-1"></select></div>
+    </div>
+    <h3>自訂 3D 模型</h3>
+    <p class="hint">上傳 .glb 或自含資源的 .gltf（上限 20 MB）。模型只存在這個瀏覽器的 OPFS，不會上傳到伺服器。</p>
+    <div class="row">
+      <input id="model-name" type="text" maxlength="40" placeholder="模型名稱">
+      <label class="filebtn">選擇檔案<input id="model-file" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label>
+    </div>
+    <ul id="custom-list" class="custom-list"></ul>
+    <h3>備份</h3>
+    <div class="row">
+      <button id="btn-export" type="button">匯出</button>
+      <label class="filebtn">匯入<input id="import-file" type="file" accept=".json,application/json"></label>
+      <button id="btn-clean" class="danger" type="button">清除全部</button>
+    </div>
+    <p id="skin-msg" class="hint" aria-live="polite"></p>
+  </dialog>
+
+  <dialog id="help">
+    <form method="dialog" class="dialog-head"><h2>規則</h2><button class="ghost" aria-label="關閉">✕</button></form>
+    <ul class="rules">
+      <li>你從下方出發，先抵達最上排即獲勝；AI 從上方出發。</li>
+      <li>每回合擇一：移動棋子一格，或放置一道牆（每人 10 道）。</li>
+      <li>牆長兩格，不能重疊或交叉，也不能把任何一方完全封死。</li>
+      <li>對手緊鄰時可跳過；背後有牆時可斜跳。</li>
+    </ul>
+  </dialog>
+</div>
+</body>
+</html>

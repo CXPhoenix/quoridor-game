@@ -2,6 +2,29 @@
 
 A browser Quoridor game with a built-in Rust→WASM AI engine, deployed as a static site on Cloudflare Pages.
 
+## 本機執行
+
+需要 Rust 1.91+、`wasm32-unknown-unknown` target 與 `wasm-pack`：
+
+```bash
+cd crates/quoridor-wasm && wasm-pack build --release --target web --out-dir ../../web/pkg --no-typescript && cd ../..
+python3 -m http.server 8080 -d web
+```
+
+開啟 `http://localhost:8080`。遊戲完全在瀏覽器執行（three.js 3D 棋盤＋Rust→WASM 規則與 AI），不需後端。
+
+## 架構
+
+| 路徑 | 內容 |
+| --- | --- |
+| `crates/quoridor-core` | 規則、純整數 deterministic AI（新手／老手／地獄）、transcript 重放 |
+| `crates/quoridor-wasm` | 給瀏覽器的 wasm-bindgen 包裝 |
+| `web/` | 靜態網站：three.js 棋盤、棋子樣式、自訂 3D 模型（OPFS，可匯入／匯出／清除） |
+
+遊戲本體與 AI 引擎移植自 Quoridor Challenge 專案；原本的 Pingora 驗證伺服器與 flag 流程不在本專案範圍。
+
+## 協作流程
+
 此專案採用 Claude Code 與 Codex 共用的開發流程。在這個目錄開啟開發助理後：
 
 1. 在該工具執行 `setup-roles`，設定執行者與驗證者的 model 與 effort；未設定前，兩者沿用目前 session 的設定。
@@ -29,7 +52,7 @@ Codex 專案設定需要本機信任。帳號、憑證與信任設定由各自�
 python3 scripts/verify-project.py
 ```
 
-此命令檢查 skills、來源資料與工具設定。產品自己的 build／test 命令在 walking skeleton 完成後補上。
+此命令檢查 skills、來源資料與工具設定。產品的 build／test 命令見 [AGENTS.md](AGENTS.md#build-and-test-commands)。
 
 每次 `git commit` 都使用專案的 `tw-emoji-commit`；PR 與 release 文案分別使用對應的 `tw-emoji-*` skill。
 

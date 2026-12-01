@@ -1,0 +1,9 @@
+[package]
+name = "quoridor-core"
+description = "Quoridor rules, deterministic AI and transcript replay shared by the browser (WASM) and the verifier server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false }
